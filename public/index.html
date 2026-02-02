@@ -1,0 +1,648 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>docMD - Markdown Viewer</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/quercus.js@0.4.1/src/treeview.css">
+  <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/quercus.js@0.4.1/src/treeview.js"></script>
+  <style>
+    :root {
+      --bg: #0f1419;
+      --panel: #1a2332;
+      --border: #2d3a4d;
+      --text: #e6edf3;
+      --muted: #8b949e;
+      --accent: #58a6ff;
+      --accent-hover: #79b8ff;
+      --file: #7ee787;
+      --folder: #d2a8ff;
+      --hover-bg: rgba(88, 166, 255, 0.1);
+      --active-bg: rgba(88, 166, 255, 0.2);
+      --toggle-bg: #2d3a4d;
+      --toggle-knob: #e6edf3;
+    }
+
+    [data-theme="light"] {
+      --bg: #f6f8fa;
+      --panel: #ffffff;
+      --border: #d0d7de;
+      --text: #1f2328;
+      --muted: #656d76;
+      --accent: #0969da;
+      --accent-hover: #0550ae;
+      --file: #1a7f37;
+      --folder: #8250df;
+      --hover-bg: rgba(9, 105, 218, 0.08);
+      --active-bg: rgba(9, 105, 218, 0.15);
+      --toggle-bg: #d0d7de;
+      --toggle-knob: #ffffff;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    /* Thin scrollbar styles for Webkit browsers (Chrome, Edge, Safari) */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: var(--border);
+      border-radius: 6px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: var(--accent-hover);
+    }
+    ::-webkit-scrollbar-corner {
+      background: transparent;
+    }
+
+    /* Thin scrollbar for Firefox */
+    html {
+      scrollbar-width: thin;
+      scrollbar-color: var(--border) transparent;
+    }
+
+    html {
+      overflow-x: hidden;
+      width: 100%;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      height: 100vh;
+      width: 100%;
+      overflow: hidden;
+      overflow-x: hidden;
+    }
+
+    .layout {
+      display: flex;
+      height: 100vh;
+      width: 100%;
+      overflow: clip;
+      min-width: 0;
+    }
+
+    .sidebar {
+      width: 280px;
+      min-width: 180px;
+      max-width: min(500px, 50vw);
+      flex-shrink: 0;
+      background: var(--panel);
+      border-right: none;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    .sidebar.resizing {
+      will-change: width;
+    }
+
+    body.resizing {
+      cursor: col-resize;
+    }
+
+    .sidebar.collapsed {
+      width: 48px;
+      min-width: 48px;
+      max-width: 48px;
+    }
+
+    .sidebar.collapsed + .resize-handle {
+      display: none;
+    }
+
+    .resize-handle {
+      width: 5px;
+      flex-shrink: 0;
+      background: transparent;
+      cursor: col-resize;
+      position: relative;
+      transition: background 0.15s;
+    }
+
+    .resize-handle::after {
+      content: '';
+      position: absolute;
+      top: 0;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 2px;
+      height: 100%;
+      background: var(--border);
+    }
+
+    .resize-handle:hover,
+    .resize-handle.resizing {
+      background: var(--hover-bg);
+    }
+
+    .resize-handle:hover::after,
+    .resize-handle.resizing::after {
+      background: var(--accent);
+    }
+
+    .sidebar.collapsed .brand,
+    .sidebar.collapsed .theme-toggle,
+    .sidebar.collapsed .tree,
+    .sidebar.collapsed .sidebar-footer {
+      display: none;
+    }
+
+    .sidebar.collapsed .sidebar-header {
+      justify-content: center;
+      padding: 12px;
+      border-bottom: none;
+    }
+
+    .sidebar-toggle {
+      flex-shrink: 0;
+      width: 28px;
+      height: 28px;
+      background: transparent;
+      border: none;
+      border-radius: 4px;
+      cursor: pointer;
+      color: var(--muted);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 16px;
+      transition: color 0.15s, background 0.15s;
+    }
+
+    .sidebar-toggle:hover {
+      color: var(--accent);
+      background: var(--hover-bg);
+    }
+
+    .sidebar-toggle:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    .sidebar .sidebar-toggle .icon-expand { display: none; }
+    .sidebar .sidebar-toggle .icon-collapse { display: block; }
+    .sidebar.collapsed .sidebar-toggle .icon-expand { display: block; }
+    .sidebar.collapsed .sidebar-toggle .icon-collapse { display: none; }
+
+    .sidebar-header {
+      padding: 16px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .brand {
+      font-family: 'JetBrains Mono', 'Fira Code', monospace;
+      font-weight: 600;
+      font-size: 18px;
+      letter-spacing: -0.02em;
+      color: var(--accent);
+    }
+
+    .theme-toggle {
+      flex-shrink: 0;
+      width: 40px;
+      height: 22px;
+      background: var(--toggle-bg);
+      border-radius: 11px;
+      border: none;
+      cursor: pointer;
+      position: relative;
+      transition: background 0.2s;
+    }
+
+    .theme-toggle::after {
+      content: '🌙';
+      position: absolute;
+      top: 3px;
+      left: 3px;
+      width: 16px;
+      height: 16px;
+      background: var(--toggle-knob);
+      border-radius: 50%;
+      transition: transform 0.2s ease, box-shadow 0.2s;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.2);
+      text-align: center;
+      line-height: 16px;
+      font-size: 10px;
+    }
+
+    [data-theme="light"] .theme-toggle::after {
+      content: '☀';
+      box-shadow: 0 1px 2px rgba(0,0,0,0.15);
+    }
+
+    .theme-toggle[aria-pressed="true"]::after {
+      transform: translateX(18px);
+    }
+
+    .theme-toggle:hover {
+      opacity: 0.9;
+    }
+
+    .theme-toggle:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    .tree {
+      flex: 1;
+      overflow-x: auto;
+      overflow-y: auto;
+      padding: 12px;
+      min-height: 0;
+    }
+
+    .tree .custom-treeview-wrapper {
+      background: transparent;
+      border: none;
+      padding: 0;
+      margin: 0;
+      max-width: none;
+      box-shadow: none;
+    }
+
+    .tree .custom-treeview-wrapper ul {
+      padding-left: 16px;
+      border-left: 1px solid var(--border);
+      margin-left: 6px;
+    }
+
+    .tree .custom-treeview-wrapper > ul {
+      padding-left: 0;
+      border-left: none;
+      margin-left: 0;
+    }
+
+    .tree .custom-treeview-wrapper li {
+      margin: 2px 0;
+      font-size: 13px;
+      color: var(--text);
+    }
+
+    .tree .custom-treeview-wrapper .treeview-node-content {
+      padding: 4px 8px;
+      border-radius: 4px;
+      gap: 6px;
+    }
+
+    .tree .custom-treeview-wrapper .treeview-node-content:hover {
+      background: var(--hover-bg);
+    }
+
+    .tree .custom-treeview-wrapper .treeview-node-content.not-selectable:hover {
+      background: var(--hover-bg);
+    }
+
+    .tree .custom-treeview-wrapper li.selected > .treeview-node-content {
+      background: var(--active-bg);
+      color: var(--accent);
+    }
+
+    .tree .custom-treeview-wrapper .treeview-expander {
+      color: var(--muted);
+      width: 16px;
+      margin-right: 4px;
+    }
+
+    .tree .custom-treeview-wrapper .treeview-expander-placeholder {
+      width: 16px;
+      margin-right: 4px;
+    }
+
+    .tree .docmd-tree-icon {
+      flex-shrink: 0;
+      width: 16px;
+      font-size: 12px;
+      opacity: 0.9;
+    }
+
+    .tree .docmd-tree-icon.folder { color: var(--folder); }
+    .tree .docmd-tree-icon.file { color: var(--file); }
+
+    .tree .treeview-search-input-wrapper { display: none; }
+
+    .content {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    .content-header {
+      padding: 12px 24px;
+      border-bottom: 1px solid var(--border);
+      background: var(--panel);
+      font-size: 13px;
+      color: var(--muted);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .viewer {
+      flex: 1;
+      overflow-x: hidden;
+      overflow-y: auto;
+      padding: 32px 48px 64px;
+      line-height: 1.6;
+    }
+
+    .viewer.empty {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--muted);
+      font-size: 15px;
+    }
+
+    .viewer .markdown-body {
+      max-width: 720px;
+      margin: 0 auto;
+    }
+
+    .viewer .markdown-body h1 { font-size: 2em; margin-bottom: 0.5em; border-bottom: 1px solid var(--border); padding-bottom: 0.3em; }
+    .viewer .markdown-body h2 { font-size: 1.5em; margin-top: 1.5em; margin-bottom: 0.5em; border-bottom: 1px solid var(--border); padding-bottom: 0.3em; }
+    .viewer .markdown-body h3 { font-size: 1.25em; margin-top: 1.25em; margin-bottom: 0.5em; }
+    .viewer .markdown-body p { margin-bottom: 1em; }
+    .viewer .markdown-body pre { background: var(--panel); padding: 16px; border-radius: 6px; overflow-x: auto; margin: 1em 0; font-size: 13px; border: 1px solid var(--border); }
+    .viewer .markdown-body code { background: var(--panel); padding: 2px 6px; border-radius: 4px; font-size: 0.9em; }
+    .viewer .markdown-body pre code { background: none; padding: 0; }
+    .viewer .markdown-body blockquote { border-left: 4px solid var(--accent); padding-left: 16px; margin: 1em 0; color: var(--muted); }
+    .viewer .markdown-body a { color: var(--accent); text-decoration: none; }
+    .viewer .markdown-body a:hover { text-decoration: underline; }
+    .viewer .markdown-body ul, .viewer .markdown-body ol { margin: 0.5em 0 1em 1.5em; }
+    .viewer .markdown-body table { border-collapse: collapse; width: 100%; margin: 1em 0; }
+    .viewer .markdown-body th, .viewer .markdown-body td { border: 1px solid var(--border); padding: 8px 12px; text-align: left; }
+    .viewer .markdown-body th { background: var(--panel); }
+
+    .loading, .error {
+      padding: 24px;
+      color: var(--muted);
+      font-size: 14px;
+    }
+
+    .error { color: #f85149; }
+
+    .sidebar-footer {
+      padding: 12px 16px;
+      border-top: 1px solid var(--border);
+      font-family: 'JetBrains Mono', 'Fira Code', monospace;
+      font-size: 10px;
+      color: var(--muted);
+      opacity: 0.7;
+      flex-shrink: 0;
+      white-space: nowrap;
+      min-width: 0;
+    }
+
+    .custom-treeview-wrapper {
+      background: transparent!important;
+      border: none!important;
+      padding: 0!important;
+      margin: 0!important;
+      max-width: none!important;
+      box-shadow: none!important;
+    }
+
+
+    .treeview-node-text {
+      font-size: 11px!important;
+      color: var(--text)!important;
+    }
+
+    .custom-treeview-wrapper ul:first-child {
+      padding-left: 0px!important;
+    }
+  </style>
+</head>
+<body>
+  <div class="layout">
+    <aside class="sidebar">
+      <div class="sidebar-header">
+        <span class="brand">docMD</span>
+        <div style="display: flex; align-items: center; gap: 8px; margin-left: auto;">
+          <button class="theme-toggle" id="themeToggle" aria-pressed="false" aria-label="Toggle light/dark theme" title="Toggle theme"></button>
+          <button class="sidebar-toggle" id="sidebarToggle" aria-label="Toggle sidebar" title="Toggle sidebar">
+            <span class="icon-collapse">‹</span>
+            <span class="icon-expand">›</span>
+          </button>
+        </div>
+      </div>
+      <div class="tree" id="tree"></div>
+      <div class="sidebar-footer" id="sidebarFooter">💖 Made by Unseen Media 2026</div>
+    </aside>
+    <div class="resize-handle" id="resizeHandle" title="Drag to resize"></div>
+    <main class="content">
+      <div class="content-header" id="filepath"></div>
+      <div class="viewer empty" id="viewer">Select a file from the tree</div>
+    </main>
+  </div>
+
+  <script>
+    const treeEl = document.getElementById('tree');
+    const viewerEl = document.getElementById('viewer');
+    const filepathEl = document.getElementById('filepath');
+    const themeToggle = document.getElementById('themeToggle');
+    const sidebarToggle = document.getElementById('sidebarToggle');
+    const sidebar = document.querySelector('.sidebar');
+    const sidebarFooter = document.getElementById('sidebarFooter');
+    const resizeHandle = document.getElementById('resizeHandle');
+
+    const SIDEBAR_MIN = 180;
+    const SIDEBAR_MAX = 500;
+    const SIDEBAR_DEFAULT = 280;
+
+    let tree = [];
+
+    (function initSidebar() {
+      const collapsed = localStorage.getItem('docMD-sidebar') === 'collapsed';
+      sidebar.classList.toggle('collapsed', collapsed);
+      if (!collapsed) {
+        const saved = localStorage.getItem('docMD-sidebar-width');
+        if (saved) {
+          const w = parseInt(saved, 10);
+          if (w >= SIDEBAR_MIN && w <= SIDEBAR_MAX) {
+            sidebar.style.width = w + 'px';
+          }
+        }
+      }
+    })();
+
+    (function initResize() {
+      resizeHandle.addEventListener('mousedown', (e) => {
+        if (sidebar.classList.contains('collapsed')) return;
+        e.preventDefault();
+        sidebar.classList.add('resizing');
+        resizeHandle.classList.add('resizing');
+        document.body.classList.add('resizing');
+        const startX = e.clientX;
+        const startWidth = sidebar.getBoundingClientRect().width;
+        let rafId = null;
+        let lastX = e.clientX;
+
+        const applyWidth = () => {
+          const dx = lastX - startX;
+          let w = startWidth + dx;
+          w = Math.max(SIDEBAR_MIN, Math.min(SIDEBAR_MAX, w));
+          sidebar.style.width = w + 'px';
+          rafId = null;
+        };
+
+        const onMove = (e) => {
+          lastX = e.clientX;
+          if (rafId === null) {
+            rafId = requestAnimationFrame(applyWidth);
+          }
+        };
+
+        const onUp = () => {
+          document.removeEventListener('mousemove', onMove);
+          document.removeEventListener('mouseup', onUp);
+          if (rafId !== null) cancelAnimationFrame(rafId);
+          applyWidth();
+          sidebar.classList.remove('resizing');
+          resizeHandle.classList.remove('resizing');
+          document.body.classList.remove('resizing');
+          document.body.style.userSelect = '';
+          localStorage.setItem('docMD-sidebar-width', String(Math.round(sidebar.getBoundingClientRect().width)));
+        };
+
+        document.addEventListener('mousemove', onMove, { passive: true });
+        document.addEventListener('mouseup', onUp);
+        document.body.style.userSelect = 'none';
+      });
+    })();
+
+    sidebarToggle.addEventListener('click', () => {
+      sidebar.classList.toggle('collapsed');
+      const isNowCollapsed = sidebar.classList.contains('collapsed');
+      localStorage.setItem('docMD-sidebar', isNowCollapsed ? 'collapsed' : 'expanded');
+      if (!isNowCollapsed) {
+        const saved = localStorage.getItem('docMD-sidebar-width');
+        if (saved) {
+          const w = parseInt(saved, 10);
+          if (w >= SIDEBAR_MIN && w <= SIDEBAR_MAX) {
+            sidebar.style.width = w + 'px';
+          }
+        } else {
+          sidebar.style.width = '';
+        }
+      } else {
+        sidebar.style.width = '48px';
+      }
+    });
+
+    (function initTheme() {
+      const saved = localStorage.getItem('docMD-theme');
+      const preferDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+      const isLight = saved === 'light' || (!saved && !preferDark);
+      document.documentElement.setAttribute('data-theme', isLight ? 'light' : '');
+      themeToggle.setAttribute('aria-pressed', isLight ? 'true' : 'false');
+    })();
+
+    themeToggle.addEventListener('click', () => {
+      const isLight = document.documentElement.getAttribute('data-theme') === 'light';
+      document.documentElement.setAttribute('data-theme', isLight ? '' : 'light');
+      themeToggle.setAttribute('aria-pressed', isLight ? 'false' : 'true');
+      localStorage.setItem('docMD-theme', isLight ? 'dark' : 'light');
+    });
+
+    function escapeHtml(s) {
+      const div = document.createElement('div');
+      div.textContent = s;
+      return div.innerHTML;
+    }
+
+    function loadFile(path) {
+      filepathEl.textContent = path;
+      viewerEl.innerHTML = '<div class="loading">Loading…</div>';
+      viewerEl.classList.remove('empty');
+
+      fetch('/api/file?path=' + encodeURIComponent(path))
+        .then(r => r.ok ? r.text() : Promise.reject(new Error(r.statusText)))
+        .then(raw => {
+          const html = marked.parse(raw);
+          viewerEl.innerHTML = '<div class="markdown-body">' + html + '</div>';
+        })
+        .catch(err => {
+          viewerEl.innerHTML = '<div class="error">Failed to load: ' + escapeHtml(err.message) + '</div>';
+        });
+    }
+
+    function toQuercusNode(node) {
+      const path = (node.path || node.name || '').replace(/\\/g, '/');
+      const q = {
+        id: path || node.name,
+        name: node.name,
+        path: path,
+        isFile: node.isFile,
+        selectable: !!node.isFile
+      };
+      if (node.children && node.children.length > 0) {
+        q.children = node.children.map(toQuercusNode);
+      }
+      return q;
+    }
+
+    let treeview = null;
+
+    fetch('/api/tree')
+      .then(r => r.json())
+      .then(data => {
+        if (Array.isArray(data) && data.error) throw new Error(data.error);
+        const quercusData = data.map(toQuercusNode);
+        if (quercusData.length === 0) {
+          treeEl.innerHTML = '<div class="loading">No markdown files found</div>';
+          return;
+        }
+        const TreeviewClass = typeof Treeview !== 'undefined' ? Treeview : window.Treeview;
+        if (!TreeviewClass) {
+          treeEl.innerHTML = '<div class="error">Treeview library failed to load. Refresh the page.</div>';
+          return;
+        }
+        treeview = new TreeviewClass({
+          containerId: 'tree',
+          data: quercusData,
+          searchEnabled: false,
+          initiallyExpanded: false,
+          multiSelectEnabled: false,
+          nodeSelectionEnabled: true,
+          onSelectionChange: (selected) => {
+            if (selected.length > 0 && selected[0].isFile) {
+              loadFile(selected[0].path);
+            }
+          },
+          onRenderNode: (nodeData, nodeContentWrapper) => {
+            nodeContentWrapper.innerHTML = '';
+            const icon = document.createElement('span');
+            icon.className = 'docmd-tree-icon ' + (nodeData.isFile ? 'file' : 'folder');
+            icon.textContent = nodeData.isFile ? '📄' : '📁';
+            nodeContentWrapper.appendChild(icon);
+            const nameSpan = document.createElement('span');
+            nameSpan.className = 'treeview-node-text';
+            nameSpan.textContent = nodeData.name;
+            nodeContentWrapper.appendChild(nameSpan);
+          }
+        });
+      })
+      .catch(err => {
+        treeEl.innerHTML = '<div class="error">' + escapeHtml(err.message) + '</div>';
+      });
+  </script>
+</body>
+</html>

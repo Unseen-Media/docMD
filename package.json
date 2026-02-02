@@ -1,0 +1,37 @@
+{
+  "name": "@unseen-media/docMD",
+  "version": "1.0.0",
+  "description": "View markdown documentation as a tree - scan any project, browse .md files in a beautiful formatted viewer",
+  "main": "lib/index.js",
+  "bin": {
+    "docMD": "lib/cli.js"
+  },
+  "scripts": {
+    "start": "node lib/cli.js",
+    "docs": "node lib/cli.js"
+  },
+  "keywords": [
+    "markdown",
+    "documentation",
+    "tree-view",
+    "docs",
+    "viewer",
+    "md"
+  ],
+  "author": "Unseen Media",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Unseen-Media/docMD.git"
+  },
+  "engines": {
+    "node": ">=14.0.0"
+  },
+  "files": [
+    "lib",
+    "public"
+  ],
+  "dependencies": {
+    "marked": "^12.0.0"
+  }
+}
